@@ -1,0 +1,60 @@
+name: Amazon Deal Sniper Bot
+
+on:
+  schedule:
+    # Runs automatically on schedule
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  snipe-deals:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          else
+            pip install playwright playwright-stealth requests
+          fi
+
+      - name: Install Playwright Chromium browser
+        run: |
+          playwright install chromium
+          playwright install-deps chromium
+
+      - name: Run Amazon Deal Sniper Bot
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT_ID: ${{ secrets.CHAT_ID }}
+          AMAZON_TAG: ${{ secrets.AMAZON_TAG }}
+        run: python sniper.py
+
+      - name: Commit sent_deals.json updates
+        run: |
+          if [ ! -f sent_deals.json ]; then
+            echo '{"sent_asins": [], "deals": {}}' > sent_deals.json
+          fi
+          git config --local user.email "github-actions[bot]@users.noreply.github.com"
+          git config --local user.name "github-actions[bot]"
+          git add sent_deals.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update sent_deals.json [skip ci]"
+            git pull --rebase || true
+            git push
+          else
+            echo "No new deals to commit."
+          fi
